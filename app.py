@@ -1,372 +1,273 @@
 
-from flask import Flask, render_template_string, request, redirect, url_for, flash
-import sqlite3
-from datetime import datetime, timedelta
+import streamlit as st
+from datetime import date, time, datetime, timedelta
 
-app = Flask(__name__)
-app.secret_key = "homework-secret"
-DB = "homework.db"
+st.set_page_config(
+    page_title="เพื่อนเตือนการบ้าน",
+    page_icon="📚",
+    layout="wide"
+)
 
-def get_db():
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-def init_db():
-    with get_db() as db:
-        db.execute("""
-        CREATE TABLE IF NOT EXISTS homework (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject TEXT NOT NULL,
-            details TEXT NOT NULL,
-            due_date TEXT NOT NULL,
-            reminder_time TEXT NOT NULL,
-            done INTEGER DEFAULT 0
-        )
-        """)
-
-HTML = """
-<!DOCTYPE html>
-<html lang="th">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>เพื่อนเตือนการบ้าน</title>
+# ตั้งค่าหน้าเว็บ
+st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap');
 
-* { box-sizing:border-box; }
-
-body {
-    margin:0;
-    font-family:'Prompt',sans-serif;
-    background:#f8f6ff;
-    color:#30265e;
+html, body, [class*="css"] {
+    font-family: 'Prompt', sans-serif;
 }
-
-header {
-    background:#5943b9;
-    color:white;
-    padding:20px;
-    text-align:center;
-    font-size:23px;
-    font-weight:bold;
+.stApp {
+    background: #faf8ff;
 }
-
-nav {
-    background:white;
-    padding:15px;
-    display:flex;
-    justify-content:center;
-    gap:12px;
-    flex-wrap:wrap;
-    box-shadow:0 3px 10px #ddd;
+h1, h2, h3 {
+    color: #5140a8;
 }
-
-nav a {
-    text-decoration:none;
-    color:#5943b9;
-    font-size:14px;
-    padding:8px 13px;
-    border-radius:12px;
+.hero {
+    background: linear-gradient(120deg,#e9e1ff,#ffe6f0);
+    padding: 30px;
+    border-radius: 22px;
+    margin-bottom: 20px;
 }
-
-nav a:hover {
-    background:#eee9ff;
-}
-
-.container {
-    max-width:850px;
-    margin:30px auto;
-    padding:15px;
-}
-
-.welcome {
-    background:linear-gradient(120deg,#e5dcff,#ffe5f0);
-    padding:30px;
-    border-radius:22px;
-    margin-bottom:20px;
-}
-
-h1 { font-size:25px; }
-h2 { font-size:21px; }
-
-.card {
-    background:white;
-    padding:20px;
-    border-radius:18px;
-    margin:15px 0;
-    box-shadow:0 3px 12px #ddd;
-}
-
-input, textarea {
-    width:100%;
-    padding:12px;
-    margin:8px 0 16px;
-    border:1px solid #d8d0f2;
-    border-radius:10px;
-    font-family:inherit;
-}
-
-button, .btn {
-    background:#6049c4;
-    color:white;
-    padding:11px 18px;
-    border:none;
-    border-radius:12px;
-    cursor:pointer;
-    text-decoration:none;
-    font-family:inherit;
-    display:inline-block;
-}
-
-button:hover, .btn:hover {
-    background:#443298;
-}
-
-.delete {
-    background:#ed7198;
-}
-
-.done {
-    color:#24976b;
-}
-
-.pending {
-    color:#db6090;
-}
-
 .task {
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:10px;
-    flex-wrap:wrap;
+    background: white;
+    padding: 18px;
+    border-radius: 15px;
+    border: 1px solid #eee7ff;
+    margin-bottom: 12px;
 }
-
 .small {
-    color:#89839f;
-    font-size:13px;
+    color: #888099;
+    font-size: 13px;
 }
-
-footer {
-    text-align:center;
-    color:#aaa;
-    padding:25px;
-    font-size:13px;
-}
-
-@media(max-width:600px) {
-    .welcome { padding:20px; }
-    h1 { font-size:21px; }
+div.stButton > button {
+    border-radius: 12px;
 }
 </style>
-</head>
+""", unsafe_allow_html=True)
 
-<body>
+# เก็บข้อมูลการบ้าน
+if "homework" not in st.session_state:
+    st.session_state.homework = []
 
-<header>🔔 เพื่อนเตือนการบ้าน</header>
+if "page" not in st.session_state:
+    st.session_state.page = "หน้าหลัก"
 
-<nav>
-<a href="/">หน้าหลัก</a>
-<a href="/add">เพิ่มการบ้าน</a>
-<a href="/tasks">รายการการบ้าน</a>
-<a href="/notifications">การแจ้งเตือน</a>
-</nav>
+tasks = st.session_state.homework
 
-<div class="container">
+# เมนู
+st.sidebar.title("🔔 เพื่อนเตือนการบ้าน")
+st.sidebar.caption("HOMEWORK REMINDER")
 
-{% with messages = get_flashed_messages() %}
-{% for message in messages %}
-<div class="card">{{ message }}</div>
-{% endfor %}
-{% endwith %}
+page = st.sidebar.radio(
+    "เมนูหลัก",
+    ["หน้าหลัก", "เพิ่มการบ้าน", "รายการการบ้าน", "การแจ้งเตือน"]
+)
 
-{% if page == 'home' %}
+st.sidebar.divider()
+st.sidebar.info("จัดการการบ้านให้เสร็จตามกำหนดส่ง")
 
-<div class="welcome">
-<h1>สวัสดีครับ! วันนี้มีการบ้านอะไรบ้าง?</h1>
-<p>อย่าลืมทำการบ้านกันนะ 👍</p>
-<a class="btn" href="/add">＋ เพิ่มการบ้าน</a>
-</div>
+# ฟังก์ชันแสดงการบ้าน
+def show_task(task, index):
+    with st.container(border=True):
+        col1, col2 = st.columns([4, 1])
 
-<div class="card">
-<h2>📚 การบ้านที่ใกล้ถึงกำหนดส่ง</h2>
-{% if tasks %}
-{% for t in tasks %}
-<div class="task">
-<div>
-<strong>{{ t.subject }}</strong>
-<p>{{ t.details }}</p>
-<span class="small">กำหนดส่ง {{ t.due_date }} เวลา {{ t.reminder_time }} น.</span>
-</div>
-<span class="pending">ยังไม่เสร็จ</span>
-</div>
-<hr>
-{% endfor %}
-{% else %}
-<p>ยังไม่มีการบ้าน</p>
-{% endif %}
-</div>
+        with col1:
+            st.subheader("📚 " + task["subject"])
+            st.write(task["details"])
+            st.caption(
+                f"กำหนดส่ง {task['due'].strftime('%d/%m/%Y')} "
+                f"เวลา {task['reminder'].strftime('%H:%M')} น."
+            )
 
-{% elif page == 'add' %}
+            if task["done"]:
+                st.success("เสร็จแล้ว")
+            else:
+                st.warning("ยังไม่เสร็จ")
 
-<div class="card">
-<h1>📝 เพิ่มการบ้าน</h1>
-<form method="POST">
-<label>ชื่อวิชา</label>
-<input name="subject" placeholder="เช่น คณิตศาสตร์" required>
+        with col2:
+            if not task["done"]:
+                if st.button("✓ เสร็จแล้ว", key=f"done_{index}"):
+                    task["done"] = True
+                    st.rerun()
+            else:
+                if st.button("ยกเลิก", key=f"undo_{index}"):
+                    task["done"] = False
+                    st.rerun()
 
-<label>รายละเอียดการบ้าน</label>
-<textarea name="details" placeholder="เช่น ทำแบบฝึกหัดบทที่ 2" required></textarea>
+            if st.button("ลบ", key=f"delete_{index}"):
+                st.session_state.homework.pop(index)
+                st.rerun()
 
-<label>วันกำหนดส่ง</label>
-<input type="date" name="due_date" required>
 
-<label>เวลาแจ้งเตือน</label>
-<input type="time" name="reminder_time" value="20:00" required>
+# =========================
+# หน้าหลัก
+# =========================
+if page == "หน้าหลัก":
 
-<button type="submit">บันทึกข้อมูล</button>
-</form>
-</div>
+    st.markdown("""
+    <div class="hero">
+        <h1>สวัสดี! วันนี้มีการบ้านอะไรบ้าง? 👋</h1>
+        <p>วางแผนการบ้านให้ดี แล้วทำให้เสร็จตามกำหนดส่งกันนะ</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-{% elif page == 'tasks' %}
+    pending = [t for t in tasks if not t["done"]]
+    completed = [t for t in tasks if t["done"]]
 
-<h1>📚 รายการการบ้าน</h1>
+    c1, c2 = st.columns(2)
 
-<div class="card">
-{% if tasks %}
-{% for t in tasks %}
-<div class="task">
-<div>
-<strong>{{ t.subject }}</strong>
-<p>{{ t.details }}</p>
-<span class="small">วันส่ง {{ t.due_date }} เวลา {{ t.reminder_time }}</span>
-<p class="{{ 'done' if t.done else 'pending' }}">
-{{ 'เสร็จแล้ว' if t.done else 'ยังไม่เสร็จ' }}
-</p>
-</div>
+    with c1:
+        st.metric("📝 การบ้านที่ยังไม่เสร็จ", len(pending))
 
-<div>
-<form method="POST" action="/complete/{{ t.id }}">
-<button type="submit">{{ 'ยกเลิกเสร็จ' if t.done else '✓ เสร็จแล้ว' }}</button>
-</form>
+    with c2:
+        st.metric("✅ การบ้านที่เสร็จแล้ว", len(completed))
 
-<form method="POST" action="/delete/{{ t.id }}">
-<button class="delete" type="submit">ลบ</button>
-</form>
-</div>
-</div>
-<hr>
-{% endfor %}
-{% else %}
-<p>ไม่มีรายการการบ้าน</p>
-{% endif %}
-</div>
+    st.divider()
+    st.subheader("📚 การบ้านที่ใกล้ถึงกำหนดส่ง")
 
-{% elif page == 'notifications' %}
+    upcoming = sorted(
+        pending,
+        key=lambda x: datetime.combine(x["due"], x["reminder"])
+    )[:5]
 
-<div class="card">
-<h1>🔔 การแจ้งเตือน</h1>
-<p>การบ้านที่ใกล้ถึงกำหนดส่งภายใน 24 ชั่วโมง</p>
+    if upcoming:
+        for i, task in enumerate(upcoming):
+            st.markdown(
+                f"""
+                <div class="task">
+                <b>📖 {task['subject']}</b><br>
+                {task['details']}<br>
+                <span class="small">
+                กำหนดส่ง {task['due'].strftime('%d/%m/%Y')}
+                เวลา {task['reminder'].strftime('%H:%M')} น.
+                </span>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+    else:
+        st.success("ยังไม่มีการบ้านที่ต้องทำ 🎉")
 
-{% if tasks %}
-{% for t in tasks %}
-<div class="card">
-<h3>🔔 ถึงเวลาทำการบ้านแล้ว!</h3>
-<strong>{{ t.subject }}</strong>
-<p>{{ t.details }}</p>
-<p>กำหนดส่ง {{ t.due_date }} เวลา {{ t.reminder_time }} น.</p>
-</div>
-{% endfor %}
-{% else %}
-<p>ยังไม่มีการบ้านที่ใกล้ถึงกำหนดส่ง</p>
-{% endif %}
-</div>
 
-{% endif %}
+# =========================
+# หน้าเพิ่มการบ้าน
+# =========================
+elif page == "เพิ่มการบ้าน":
 
-</div>
+    st.title("📝 เพิ่มการบ้าน")
+    st.write("กรอกรายละเอียดการบ้านของคุณ")
 
-<footer>เพื่อนเตือนการบ้าน | Homework Reminder</footer>
+    with st.form("add_homework", clear_on_submit=True):
 
-</body>
-</html>
-"""
-
-@app.route("/")
-def home():
-    with get_db() as db:
-        tasks = db.execute(
-            "SELECT * FROM homework WHERE done=0 ORDER BY due_date"
-        ).fetchall()
-    return render_template_string(HTML, page="home", tasks=tasks)
-
-@app.route("/add", methods=["GET", "POST"])
-def add():
-    if request.method == "POST":
-        subject = request.form["subject"]
-        details = request.form["details"]
-        due_date = request.form["due_date"]
-        reminder_time = request.form["reminder_time"]
-
-        with get_db() as db:
-            db.execute("""
-            INSERT INTO homework
-            (subject, details, due_date, reminder_time)
-            VALUES (?, ?, ?, ?)
-            """, (subject, details, due_date, reminder_time))
-
-        flash("เพิ่มการบ้านเรียบร้อยแล้ว!")
-        return redirect(url_for("tasks"))
-
-    return render_template_string(HTML, page="add")
-
-@app.route("/tasks")
-def tasks():
-    with get_db() as db:
-        tasks = db.execute(
-            "SELECT * FROM homework ORDER BY due_date"
-        ).fetchall()
-    return render_template_string(HTML, page="tasks", tasks=tasks)
-
-@app.route("/complete/<int:id>", methods=["POST"])
-def complete(id):
-    with get_db() as db:
-        db.execute(
-            "UPDATE homework SET done=1-done WHERE id=?", (id,)
+        subject = st.text_input(
+            "ชื่อวิชา",
+            placeholder="เช่น คณิตศาสตร์"
         )
-    return redirect(url_for("tasks"))
 
-@app.route("/delete/<int:id>", methods=["POST"])
-def delete(id):
-    with get_db() as db:
-        db.execute("DELETE FROM homework WHERE id=?", (id,))
-    return redirect(url_for("tasks"))
+        details = st.text_area(
+            "รายละเอียดการบ้าน",
+            placeholder="เช่น ทำแบบฝึกหัดบทที่ 2"
+        )
 
-@app.route("/notifications")
-def notifications():
+        due = st.date_input(
+            "วันกำหนดส่ง",
+            value=date.today()
+        )
+
+        reminder = st.time_input(
+            "เวลาแจ้งเตือน",
+            value=time(20, 0)
+        )
+
+        submit = st.form_submit_button(
+            "💜 บันทึกการบ้าน",
+            use_container_width=True
+        )
+
+        if submit:
+            if subject.strip() and details.strip():
+                st.session_state.homework.append({
+                    "subject": subject.strip(),
+                    "details": details.strip(),
+                    "due": due,
+                    "reminder": reminder,
+                    "done": False
+                })
+                st.success("เพิ่มการบ้านเรียบร้อยแล้ว!")
+                st.rerun()
+            else:
+                st.error("กรุณากรอกชื่อวิชาและรายละเอียด")
+
+
+# =========================
+# หน้ารายการการบ้าน
+# =========================
+elif page == "รายการการบ้าน":
+
+    st.title("📚 รายการการบ้าน")
+
+    tab1, tab2, tab3 = st.tabs([
+        "ยังไม่เสร็จ",
+        "เสร็จแล้ว",
+        "ทั้งหมด"
+    ])
+
+    with tab1:
+        for i, task in enumerate(tasks):
+            if not task["done"]:
+                show_task(task, i)
+
+        if not any(not t["done"] for t in tasks):
+            st.info("ไม่มีการบ้านที่ค้างอยู่")
+
+    with tab2:
+        for i, task in enumerate(tasks):
+            if task["done"]:
+                show_task(task, i)
+
+        if not any(t["done"] for t in tasks):
+            st.info("ยังไม่มีการบ้านที่เสร็จแล้ว")
+
+    with tab3:
+        for i, task in enumerate(tasks):
+            show_task(task, i)
+
+        if not tasks:
+            st.info("ยังไม่มีรายการการบ้าน")
+
+
+# =========================
+# หน้าแจ้งเตือน
+# =========================
+elif page == "การแจ้งเตือน":
+
+    st.title("🔔 การแจ้งเตือน")
+    st.write("การบ้านที่ใกล้ถึงกำหนดส่งภายใน 24 ชั่วโมง")
+
     now = datetime.now()
     limit = now + timedelta(hours=24)
 
-    with get_db() as db:
-        all_tasks = db.execute(
-            "SELECT * FROM homework WHERE done=0"
-        ).fetchall()
+    reminders = []
 
-    tasks = []
-    for t in all_tasks:
-        due = datetime.strptime(
-            t["due_date"] + " " + t["reminder_time"],
-            "%Y-%m-%d %H:%M"
-        )
-        if now <= due <= limit:
-            tasks.append(t)
+    for task in tasks:
+        if not task["done"]:
+            due_datetime = datetime.combine(
+                task["due"],
+                task["reminder"]
+            )
 
-    return render_template_string(
-        HTML, page="notifications", tasks=tasks
-    )
+            if now <= due_datetime <= limit:
+                reminders.append(task)
 
-if __name__ == "__main__":
-    init_db()
-    app.run(debug=True)
+    if reminders:
+        for task in reminders:
+            st.warning(
+                f"🔔 {task['subject']} - {task['details']}\n\n"
+                f"กำหนดส่ง {task['due'].strftime('%d/%m/%Y')} "
+                f"เวลา {task['reminder'].strftime('%H:%M')} น."
+            )
+    else:
+        st.success("ยังไม่มีการบ้านที่ใกล้ถึงกำหนดส่ง")
+
+st.divider()
+st.caption("เพื่อนเตือนการบ้าน | Homework Reminder")
